@@ -49,7 +49,7 @@ To simplify resume evaluation and help job seekers improve their resumes through
 
 ## Author
 
-**Ram**
+**Mohammad Ishaq**
 
 Computer Science and Artificial Intelligence Undergraduate
 
