@@ -1,0 +1,490 @@
+{% extends "base.html" %}
+{% block title %}ATS Report: {{ analysis.job_title }} · ResumeIQ{% endblock %}
+{% block page_header %}Analysis Results · {{ analysis.job_title }}{% endblock %}
+
+{% block content %}
+{% set sb = analysis.score_breakdown %}
+{% set ms = analysis.missing_skills %}
+{% set ai = analysis.ai_feedback %}
+
+<!-- Top Action Header -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <div class="d-flex align-items-center gap-2 mb-1">
+      <span class="badge bg-primary-subtle text-primary">{{ analysis.resume_filename }}</span>
+      <span class="text-muted small">Analyzed {{ analysis.created_at|format_datetime }}</span>
+    </div>
+    <h2 class="fw-bold mb-0" style="letter-spacing: -0.02em;">{{ analysis.job_title }}</h2>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    {% if analysis.resume_id %}
+      <a href="{{ url_for('main.analyze', resume_id=analysis.resume_id) }}" class="btn btn-outline-primary">
+        <i class="bi bi-layers me-1"></i>Compare Against Another Job
+      </a>
+    {% endif %}
+    <a href="{{ url_for('main.analyze') }}" class="btn btn-primary">
+      <i class="bi bi-arrow-repeat me-1"></i>Upload New Resume
+    </a>
+  </div>
+</div>
+
+<!-- Alerts for API Status or Prompt Injection Defense -->
+{% if ai.injection_detected %}
+  <div class="alert alert-warning d-flex align-items-center gap-2 mb-4">
+    <i class="bi bi-shield-exclamation fs-5"></i>
+    <div>
+      <strong>Security Notice:</strong> Instruction-like text patterns were detected inside the uploaded document or job description and automatically neutralized before AI analysis.
+    </div>
+  </div>
+{% endif %}
+
+{% if ai.status != "ok" and ai.error_message %}
+  <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div class="d-flex align-items-center gap-2">
+      <i class="bi bi-exclamation-circle-fill fs-5"></i>
+      <span>{{ ai.error_message }}</span>
+    </div>
+    <a href="{{ url_for('main.settings') }}" class="btn btn-sm btn-dark">Configure OpenAI Key</a>
+  </div>
+{% endif %}
+
+<!-- Score Overview & Breakdown Row -->
+<div class="row g-4 mb-4">
+  <!-- Circular Gauge Card -->
+  <div class="col-lg-4">
+    <div class="saas-card p-4 text-center h-100 d-flex flex-column justify-content-center">
+      <div class="text-uppercase small fw-semibold text-muted mb-3">ATS Compatibility Score</div>
+      {% set gauge_hex = '#10b981' if analysis.ats_score >= 80 else ('#2563eb' if analysis.ats_score >= 60 else ('#f59e0b' if analysis.ats_score >= 40 else '#ef4444')) %}
+      <div class="ats-gauge mb-3" style="--score: {{ analysis.ats_score }}; --gauge-color: {{ gauge_hex }};">
+        <div class="ats-gauge-inner">
+          <div class="ats-gauge-score" style="color: {{ gauge_hex }};">{{ analysis.ats_score }}</div>
+          <div class="ats-gauge-label">out of 100</div>
+        </div>
+      </div>
+      <div>
+        <span class="badge bg-{{ sb.rating_color }}-subtle text-{{ sb.rating_color }} px-3 py-2 fs-6 fw-semibold">
+          {{ sb.rating_label }}
+        </span>
+      </div>
+
+      <div class="row g-2 mt-4 pt-3 border-top text-center">
+        <div class="col-4">
+          <div class="fw-bold fs-5 text-success">{{ analysis.matched_skills|length }}</div>
+          <div class="extra-small text-muted">Matched</div>
+        </div>
+        <div class="col-4">
+          <div class="fw-bold fs-5 text-primary">{{ ms.partial|length }}</div>
+          <div class="extra-small text-muted">Partial</div>
+        </div>
+        <div class="col-4">
+          <div class="fw-bold fs-5 text-danger">{{ ms.required|length }}</div>
+          <div class="extra-small text-muted">Missing Req.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5-Category Transparent Breakdown -->
+  <div class="col-lg-8">
+    <div class="saas-card p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h5 class="fw-bold mb-0">Transparent Score Breakdown</h5>
+          <span class="text-muted small">Weighted evaluation across 5 deterministic ATS dimensions</span>
+        </div>
+      </div>
+
+      <div class="row g-4 align-items-center">
+        <div class="col-md-7">
+          {% for cat in sb.categories %}
+            <div class="mb-3">
+              <div class="d-flex justify-content-between align-items-baseline mb-1">
+                <span class="fw-semibold small">{{ cat.label }} <span class="text-muted fw-normal">({{ cat.weight|int }}%)</span></span>
+                <span class="small fw-bold">{{ cat.weighted_score }} / {{ cat.weight|int }} pts <span class="text-muted fw-normal">({{ cat.percentage }}%)</span></span>
+              </div>
+              <div class="progress mb-1" style="height: 8px;">
+                <div
+                  class="progress-bar {% if cat.percentage >= 75 %}bg-success{% elif cat.percentage >= 50 %}bg-primary{% elif cat.percentage >= 30 %}bg-warning{% else %}bg-danger{% endif %}"
+                  style="width: {{ cat.percentage }}%;"
+                ></div>
+              </div>
+              <div class="extra-small text-muted">{{ cat.detail }}</div>
+            </div>
+          {% endfor %}
+        </div>
+        <div class="col-md-5">
+          <div style="height: 240px;">
+            <canvas id="categoryRadarChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Skill Matching Matrix -->
+<div class="saas-card p-4 mb-4">
+  <h5 class="fw-bold mb-1">Skills &amp; Keyword Match Matrix</h5>
+  <p class="text-muted small mb-4">Clear separation of exact matches, partial/adjacent matches, missing required skills, and missing preferred skills.</p>
+
+  <div class="row g-4">
+    <div class="col-md-6">
+      <div class="p-3 rounded-3 border bg-light h-100">
+        <div class="fw-semibold small text-success mb-2">
+          <i class="bi bi-check-circle-fill me-1"></i>Matched Skills ({{ analysis.matched_skills|length }})
+        </div>
+        {% if analysis.matched_skills %}
+          {% for s in analysis.matched_skills %}
+            <span class="skill-pill skill-pill-matched"><i class="bi bi-check2"></i>{{ s }}</span>
+          {% endfor %}
+        {% else %}
+          <span class="text-muted small">No exact skill matches detected.</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-md-6">
+      <div class="p-3 rounded-3 border bg-light h-100">
+        <div class="fw-semibold small text-danger mb-2">
+          <i class="bi bi-x-circle-fill me-1"></i>Missing Required Skills ({{ ms.required|length }})
+        </div>
+        {% if ms.required %}
+          {% for s in ms.required %}
+            <span class="skill-pill skill-pill-missing-req"><i class="bi bi-exclamation-circle"></i>{{ s }}</span>
+          {% endfor %}
+        {% else %}
+          <span class="text-success small fw-medium">All detected required skills are covered!</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-md-6">
+      <div class="p-3 rounded-3 border bg-light h-100">
+        <div class="fw-semibold small text-warning-emphasis mb-2">
+          <i class="bi bi-star-half me-1"></i>Missing Preferred Skills ({{ ms.preferred|length }})
+        </div>
+        {% if ms.preferred %}
+          {% for s in ms.preferred %}
+            <span class="skill-pill skill-pill-missing-pref">{{ s }}</span>
+          {% endfor %}
+        {% else %}
+          <span class="text-muted small">No missing preferred skills detected.</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-md-6">
+      <div class="p-3 rounded-3 border bg-light h-100">
+        <div class="fw-semibold small text-primary mb-2">
+          <i class="bi bi-intersect me-1"></i>Partially Matched / Related Skills ({{ ms.partial|length }})
+        </div>
+        {% if ms.partial %}
+          {% for item in ms.partial %}
+            <div class="mb-2">
+              <span class="skill-pill skill-pill-partial">
+                {{ item.required_skill }} &larr; via {{ item.matched_via }}
+              </span>
+              <div class="extra-small text-muted ps-2">{{ item.reason }}</div>
+            </div>
+          {% endfor %}
+        {% else %}
+          <span class="text-muted small">No partial overlaps needed.</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Dedicated Resume Improvement Suggestions Section -->
+<div class="saas-card p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+      <h4 class="fw-bold mb-1">Resume Improvement Suggestions</h4>
+      <p class="text-muted small mb-0">
+        Grounded exclusively in your uploaded resume—distinguishing existing experience refinements from new skills to learn.
+      </p>
+    </div>
+    <span class="badge {% if ai.status == 'ok' %}bg-primary-subtle text-primary{% else %}bg-secondary-subtle text-secondary{% endif %} px-3 py-2">
+      {% if ai.status == 'ok' %}
+        <i class="bi bi-stars me-1"></i>OpenAI ({{ ai.model }})
+      {% else %}
+        <i class="bi bi-cpu me-1"></i>Deterministic NLP Insights
+      {% endif %}
+    </span>
+  </div>
+
+  <!-- 1, 2, 3: Strengths, Missing Keywords, Areas for Improvement -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-4">
+      <div class="p-3 border rounded-3 h-100">
+        <h6 class="fw-bold text-success mb-3"><i class="bi bi-award me-2"></i>1. Resume Strengths</h6>
+        <ul class="small text-secondary ps-3 mb-0">
+          {% for item in ai.strengths %}
+            <li class="mb-2">{{ item }}</li>
+          {% else %}
+            <li class="text-muted">No strengths listed.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="p-3 border rounded-3 h-100">
+        <h6 class="fw-bold text-danger mb-3"><i class="bi bi-tags me-2"></i>2. Missing Skills &amp; Keywords</h6>
+        <ul class="small text-secondary ps-3 mb-0">
+          {% for item in ai.missing_keywords_recommendations %}
+            <li class="mb-2">{{ item }}</li>
+          {% else %}
+            <li class="text-muted">No major keyword gaps identified.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="p-3 border rounded-3 h-100">
+        <h6 class="fw-bold text-warning-emphasis mb-3"><i class="bi bi-tools me-2"></i>3. Areas Requiring Improvement</h6>
+        <ul class="small text-secondary ps-3 mb-0">
+          {% for item in ai.areas_for_improvement %}
+            <li class="mb-2">{{ item }}</li>
+          {% else %}
+            <li class="text-muted">No major structural weaknesses found.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Suggested Professional Summary (Based on Existing Experience) -->
+  <div class="p-3 border rounded-3 bg-light mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <h6 class="fw-bold mb-0">
+        <i class="bi bi-person-badge text-primary me-2"></i>4. Suggested Professional Summary
+        <span class="badge bg-primary-subtle text-primary ms-1">Existing Experience</span>
+      </h6>
+      {% if ai.suggested_summary %}
+        <button id="copySummaryBtn" type="button" class="btn btn-sm btn-outline-primary">
+          <i class="bi bi-clipboard me-1"></i>Copy
+        </button>
+      {% endif %}
+    </div>
+    {% if ai.suggested_summary %}
+      <p id="suggestedSummaryText" class="mb-0 text-dark small lh-lg">{{ ai.suggested_summary }}</p>
+    {% else %}
+      <p class="mb-0 text-muted small">
+        Configure your OpenAI API key in <a href="{{ url_for('main.settings') }}">Settings</a> to generate a tailored summary grounded in your resume.
+      </p>
+    {% endif %}
+  </div>
+
+  <!-- 5. Improved Versions of Existing Bullet Points -->
+  <div class="mb-4">
+    <h6 class="fw-bold mb-3">
+      <i class="bi bi-pencil-square text-primary me-2"></i>5. Improved Resume Bullet Points
+      <span class="badge bg-primary-subtle text-primary ms-1">Existing Experience</span>
+    </h6>
+    {% if ai.bullet_point_improvements %}
+      <div class="row g-3">
+        {% for b in ai.bullet_point_improvements %}
+          <div class="col-12">
+            <div class="rewrite-card">
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <div class="extra-small fw-semibold text-danger mb-1">Original Bullet</div>
+                  <div class="rewrite-before">{{ b.original }}</div>
+                </div>
+                <div class="col-md-6">
+                  <div class="extra-small fw-semibold text-success mb-1">ATS-Optimized Rewrite</div>
+                  <div class="rewrite-after">{{ b.improved }}</div>
+                </div>
+              </div>
+              {% if b.rationale %}
+                <div class="extra-small text-muted mt-2"><strong>Why it works:</strong> {{ b.rationale }}</div>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="p-3 border rounded-3 text-muted small">
+        AI bullet-point rewriting requires an active OpenAI API key (and detectable bullet points in your resume).
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- 6. Recommended Skills to Learn (New Skills to Acquire) + Project Highlighting -->
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <h6 class="fw-bold mb-3">
+        <i class="bi bi-mortarboard text-info me-2"></i>6. Recommended Skills to Learn
+        <span class="badge bg-info-subtle text-info-emphasis ms-1">Skills to Acquire</span>
+      </h6>
+      {% if ai.recommended_skills_to_learn %}
+        <div class="list-group">
+          {% for item in ai.recommended_skills_to_learn %}
+            <div class="list-group-item d-flex justify-content-between align-items-start gap-3">
+              <div>
+                <div class="fw-semibold small">{{ item.skill }}</div>
+                <div class="extra-small text-muted">{{ item.reason }}</div>
+              </div>
+              <span class="badge {% if item.priority == 'High' %}bg-danger-subtle text-danger{% elif item.priority == 'Medium' %}bg-warning-subtle text-warning-emphasis{% else %}bg-secondary-subtle text-secondary{% endif %}">
+                {{ item.priority }}
+              </span>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="p-3 border rounded-3 text-muted small">No skill gaps require immediate upskilling.</div>
+      {% endif %}
+    </div>
+
+    <div class="col-lg-5">
+      <h6 class="fw-bold mb-3">
+        <i class="bi bi-lightbulb text-primary me-2"></i>Project &amp; Experience Highlighting
+      </h6>
+      <div class="p-3 border rounded-3 h-100">
+        <ul class="small text-secondary ps-3 mb-0">
+          {% for opp in ai.experience_highlight_opportunities %}
+            <li class="mb-2">{{ opp }}</li>
+          {% else %}
+            <li class="text-muted">Continue emphasizing measurable impact on your top projects.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Extracted Resume Text, Job Analysis & Multi-JD Comparison Tabs -->
+<div class="saas-card p-4">
+  <ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabResumeText" type="button" role="tab">
+        Extracted Resume Text
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabJobInsights" type="button" role="tab">
+        Job Description NLP Breakdown
+      </button>
+    </li>
+    {% if peer_analyses|length > 1 %}
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabCompareJobs" type="button" role="tab">
+        Compare Across Jobs ({{ peer_analyses|length }})
+      </button>
+    </li>
+    {% endif %}
+  </ul>
+
+  <div class="tab-content">
+    <div class="tab-pane fade show active" id="tabResumeText" role="tabpanel">
+      <div class="d-flex flex-wrap gap-2 mb-2 small text-muted">
+        <span><strong>Detected Sections:</strong> {{ analysis.resume_data.sections_detected|join(', ') or 'General' }}</span>
+        <span>·</span>
+        <span><strong>Estimated Experience:</strong> {{ analysis.resume_data.years_of_experience }} yrs</span>
+        <span>·</span>
+        <span><strong>Word Count:</strong> {{ analysis.resume_data.metrics.word_count }}</span>
+      </div>
+      <div class="resume-text-viewer">{{ analysis.extracted_resume_text }}</div>
+    </div>
+
+    <div class="tab-pane fade" id="tabJobInsights" role="tabpanel">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <h6 class="fw-bold small text-uppercase text-muted">Important Domain Keywords (spaCy)</h6>
+          <div>
+            {% for kw in analysis.job_data.important_keywords %}
+              <span class="badge {% if kw in ms.matched_keywords %}bg-success-subtle text-success{% else %}bg-light text-secondary border{% endif %} me-1 mb-1">
+                {{ kw }}
+              </span>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="col-md-6">
+          <h6 class="fw-bold small text-uppercase text-muted">Extracted Responsibilities</h6>
+          <ul class="small text-secondary ps-3 mb-0">
+            {% for resp in analysis.job_data.responsibilities[:6] %}
+              <li class="mb-1">{{ resp }}</li>
+            {% else %}
+              <li class="text-muted">No bulleted responsibilities detected.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    {% if peer_analyses|length > 1 %}
+    <div class="tab-pane fade" id="tabCompareJobs" role="tabpanel">
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Job Title</th>
+              <th>ATS Score</th>
+              <th>Matched Skills</th>
+              <th>Missing Required</th>
+              <th>Date</th>
+              <th class="text-end">View</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for peer in peer_analyses %}
+              <tr {% if peer.id == analysis.id %}class="table-primary"{% endif %}>
+                <td class="fw-medium">{{ peer.job_title }}</td>
+                <td class="fw-bold">{{ peer.ats_score }}%</td>
+                <td>{{ peer.matched_skills|length }}</td>
+                <td>{{ peer.missing_skills.required|length }}</td>
+                <td class="small text-muted">{{ peer.created_at|format_datetime }}</td>
+                <td class="text-end">
+                  <a href="{{ url_for('main.results', analysis_id=peer.id) }}" class="btn btn-sm btn-outline-primary">Open</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const radarEl = document.getElementById("categoryRadarChart");
+    if (!radarEl) return;
+    const labels = {{ analysis.score_breakdown.categories | map(attribute='label') | list | tojson }};
+    const values = {{ analysis.score_breakdown.categories | map(attribute='percentage') | list | tojson }};
+    new Chart(radarEl, {
+      type: "radar",
+      data: {
+        labels: labels.map(l => l.replace(" & ", " /\n")),
+        datasets: [{
+          label: "Category Score (%)",
+          data: values,
+          fill: true,
+          backgroundColor: "rgba(37, 99, 235, 0.16)",
+          borderColor: "#2563eb",
+          pointBackgroundColor: "#2563eb",
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          r: {
+            min: 0,
+            max: 100,
+            ticks: { stepSize: 25, display: false },
+            pointLabels: { font: { size: 10 } }
+          }
+        },
+        plugins: { legend: { display: false } }
+      }
+    });
+  })();
+</script>
+{% endblock %}

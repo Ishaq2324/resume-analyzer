@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Analyze Resume · ResumeIQ{% endblock %}
+{% block page_header %}Analyze Resume{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;">Resume &amp; Job Compatibility Analyzer</h2>
+    <p class="text-secondary mb-0">Upload a PDF or DOCX resume (or reuse a saved resume) and paste your target job description.</p>
+  </div>
+  {% if not api_configured %}
+    <a href="{{ url_for('main.settings') }}" class="btn btn-sm btn-warning-subtle border border-warning text-dark">
+      <i class="bi bi-key me-1"></i> OpenAI Key Not Set (NLP Mode Active)
+    </a>
+  {% endif %}
+</div>
+
+<div id="analyzeAlert" class="alert alert-danger {% if not error %}d-none{% endif %} mb-4">
+  {{ error or "" }}
+</div>
+
+<form id="analyzeForm" method="POST" action="{{ url_for('main.analyze') }}" enctype="multipart/form-data" data-max-mb="{{ max_upload_mb }}">
+  <div class="row g-4">
+    <!-- Left Column: Resume Upload & Extracted Text Preview -->
+    <div class="col-lg-6">
+      <div class="saas-card p-4 h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-file-earmark-person text-primary me-2"></i>1. Upload Resume</h5>
+          <span class="badge bg-light text-secondary border">PDF or DOCX · Max {{ max_upload_mb }} MB</span>
+        </div>
+
+        {% if saved_resumes %}
+        <div class="mb-3">
+          <label for="reuseResumeSelect" class="form-label small fw-semibold text-secondary">
+            Or reuse a previously uploaded resume (compare against multiple jobs)
+          </label>
+          <select id="reuseResumeSelect" name="reuse_resume_id" class="form-select">
+            <option value="">-- Upload a new resume file below --</option>
+            {% for r in saved_resumes %}
+              <option value="{{ r.id }}" {% if preselected_resume and preselected_resume.id == r.id %}selected{% endif %}>
+                {{ r.filename }} ({{ r.created_at|format_datetime }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+
+        <!-- Drag & Drop Zone -->
+        <div id="uploadDropzone" class="upload-dropzone">
+          <div class="upload-icon-wrap">
+            <i class="bi bi-cloud-arrow-up"></i>
+          </div>
+          <h6 class="fw-bold mb-1">Drag &amp; drop your resume here</h6>
+          <p class="text-muted small mb-2">or click to browse from your computer</p>
+          <span class="btn btn-sm btn-outline-primary">Choose PDF / DOCX File</span>
+          <input id="resumeInput" name="resume" type="file" accept=".pdf,.docx" class="d-none" />
+        </div>
+
+        <!-- Parsing Spinner -->
+        <div id="previewLoading" class="d-none text-center py-4">
+          <div class="spinner-border text-primary mb-2" role="status"></div>
+          <div class="small text-secondary">Extracting text &amp; detecting resume sections...</div>
+        </div>
+
+        <!-- Extracted Resume Preview Card -->
+        <div id="resumePreviewCard" class="d-none mt-2">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 bg-light rounded-3 border mb-3">
+            <div>
+              <div class="fw-bold small" id="previewFilename">resume.pdf</div>
+              <div class="extra-small text-muted" id="previewMeta"></div>
+            </div>
+            <button type="button" id="replaceResumeBtn" class="btn btn-sm btn-outline-secondary">
+              <i class="bi bi-arrow-repeat me-1"></i>Replace Resume
+            </button>
+          </div>
+
+          <div class="mb-3">
+            <div class="extra-small fw-semibold text-uppercase text-muted mb-1">Detected Skills</div>
+            <div id="previewSkills"></div>
+          </div>
+
+          <div>
+            <div class="extra-small fw-semibold text-uppercase text-muted mb-1">Extracted Resume Text</div>
+            <div id="previewText" class="resume-text-viewer"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Job Description Input -->
+    <div class="col-lg-6">
+      <div class="saas-card p-4 h-100 d-flex flex-column">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-briefcase text-primary me-2"></i>2. Target Job Description</h5>
+          <button type="button" id="loadSampleJdBtn" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-file-text me-1"></i>Load Sample JD
+          </button>
+        </div>
+
+        <div class="mb-3">
+          <label for="jobTitleInput" class="form-label small fw-semibold text-secondary">Job Title (Optional)</label>
+          <input
+            type="text"
+            id="jobTitleInput"
+            name="job_title"
+            class="form-control"
+            placeholder="e.g., Backend Python Engineer"
+            value="{{ job_title or '' }}"
+          />
+        </div>
+
+        <div class="mb-3 flex-grow-1 d-flex flex-column">
+          <label for="jobDescriptionInput" class="form-label small fw-semibold text-secondary">
+            Paste Job Description <span class="text-danger">*</span>
+          </label>
+          <textarea
+            id="jobDescriptionInput"
+            name="job_description"
+            class="form-control flex-grow-1"
+            rows="13"
+            placeholder="Paste the full job description including responsibilities, required skills, preferred qualifications, and years of experience..."
+            required
+          >{{ job_description or '' }}</textarea>
+        </div>
+
+        <div class="d-grid">
+          <button type="submit" id="submitAnalysisBtn" class="btn btn-primary btn-lg fw-semibold">
+            <i class="bi bi-cpu me-2"></i>Run ATS Compatibility Analysis
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Settings · ResumeIQ{% endblock %}
+{% block page_header %}Settings{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;">OpenAI &amp; Application Settings</h2>
+  <p class="text-secondary mb-0">Configure your OpenAI API key and model selection stored server-side in <code>.env</code>.</p>
+</div>
+
+{% if message %}
+  <div class="alert alert-{{ message_type }} d-flex align-items-center gap-2 mb-4">
+    <i class="bi {% if message_type == 'success' %}bi-check-circle-fill{% else %}bi-exclamation-triangle-fill{% endif %}"></i>
+    <span>{{ message }}</span>
+  </div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="saas-card p-4">
+      <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom">
+        <div>
+          <h5 class="fw-bold mb-0">OpenAI API Configuration</h5>
+          <span class="small text-muted">Keys are stored in <code>.env</code> and never exposed to the browser.</span>
+        </div>
+        {% if api_configured %}
+          <span class="badge bg-success-subtle text-success px-3 py-2">
+            <i class="bi bi-shield-check me-1"></i>Configured ({{ masked_key }})
+          </span>
+        {% else %}
+          <span class="badge bg-warning-subtle text-warning-emphasis px-3 py-2">
+            <i class="bi bi-exclamation-circle me-1"></i>Not Configured
+          </span>
+        {% endif %}
+      </div>
+
+      <form method="POST" action="{{ url_for('main.settings') }}">
+        <div class="mb-3">
+          <label for="openaiApiKeyInput" class="form-label fw-semibold small">OpenAI API Key</label>
+          <input
+            type="password"
+            id="openaiApiKeyInput"
+            name="openai_api_key"
+            class="form-control"
+            placeholder="{% if api_configured %}Enter a new key to replace ({{ masked_key }}){% else %}sk-...{% endif %}"
+            autocomplete="off"
+          />
+          <div class="form-text">Leave blank to keep the currently saved key unchanged.</div>
+        </div>
+
+        <div class="mb-3">
+          <label for="openaiModelSelect" class="form-label fw-semibold small">OpenAI Model</label>
+          <select id="openaiModelSelect" name="openai_model" class="form-select">
+            {% for m in allowed_models %}
+              <option value="{{ m }}" {% if current_model == m %}selected{% endif %}>{{ m }}</option>
+            {% endfor %}
+            <option value="custom" {% if current_model not in allowed_models %}selected{% endif %}>Custom Model ID</option>
+          </select>
+        </div>
+
+        <div id="customModelWrap" class="mb-3 {% if current_model in allowed_models %}d-none{% endif %}">
+          <label for="customModelInput" class="form-label fw-semibold small">Custom Model Name</label>
+          <input
+            type="text"
+            id="customModelInput"
+            name="custom_model"
+            class="form-control"
+            value="{% if current_model not in allowed_models %}{{ current_model }}{% endif %}"
+            placeholder="e.g., gpt-4o-mini"
+          />
+        </div>
+
+        {% if api_configured %}
+        <div class="form-check mb-4">
+          <input class="form-check-input" type="checkbox" value="1" id="clearKeyCheck" name="clear_api_key" />
+          <label class="form-check-label small text-danger" for="clearKeyCheck">
+            Remove saved API key from <code>.env</code>
+          </label>
+        </div>
+        {% endif %}
+
+        <div class="d-flex flex-wrap gap-2">
+          <button type="submit" name="action" value="save" class="btn btn-primary px-4 fw-medium">
+            <i class="bi bi-save me-1"></i>Save Configuration
+          </button>
+          <button type="submit" name="action" value="test" class="btn btn-outline-secondary px-4">
+            <i class="bi bi-plug me-1"></i>Test Connection
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="saas-card p-4 h-100">
+      <h5 class="fw-bold mb-3">Security &amp; Scoring Behavior</h5>
+      <ul class="small text-secondary ps-3 mb-0 lh-lg">
+        <li class="mb-2"><strong>Server-Side Key Handling:</strong> Your OpenAI key stays in <code>.env</code> on the backend and is masked in all UI views.</li>
+        <li class="mb-2"><strong>Deterministic ATS Scoring:</strong> The 0–100 ATS score is always computed transparently by the Python + spaCy backend—never randomized or delegated blindly to an LLM.</li>
+        <li class="mb-2"><strong>Zero Fabrication Guardrails:</strong> OpenAI prompts instruct the model to rewrite only existing resume content and flag missing skills separately.</li>
+        <li><strong>Prompt Injection Protection:</strong> Suspicious instruction patterns inside resumes or job descriptions are neutralized before sending context to OpenAI.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · ResumeIQ{% endblock %}
+{% block page_header %}Comparison Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;">ATS Comparison Dashboard</h2>
+    <p class="text-secondary mb-0">Track compatibility scores across multiple job descriptions and stored resumes.</p>
+  </div>
+  <a href="{{ url_for('main.analyze') }}" class="btn btn-primary fw-medium">
+    <i class="bi bi-plus-circle me-1"></i> Compare Resume to New Job
+  </a>
+</div>
+
+<!-- KPI Row -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card p-3">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <span class="text-muted small fw-medium">Total Analyses</span>
+          <div class="kpi-value mt-1">{{ stats.total_analyses }}</div>
+        </div>
+        <span class="kpi-icon bg-primary-subtle text-primary"><i class="bi bi-bar-chart-line"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card p-3">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <span class="text-muted small fw-medium">Average ATS Score</span>
+          <div class="kpi-value mt-1">{{ stats.avg_score }}%</div>
+        </div>
+        <span class="kpi-icon bg-info-subtle text-info"><i class="bi bi-speedometer2"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card p-3">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <span class="text-muted small fw-medium">Highest Match</span>
+          <div class="kpi-value mt-1 text-success">{{ stats.best_score }}%</div>
+        </div>
+        <span class="kpi-icon bg-success-subtle text-success"><i class="bi bi-trophy"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card p-3">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <span class="text-muted small fw-medium">Resumes Saved</span>
+          <div class="kpi-value mt-1">{{ stats.unique_resumes }}</div>
+        </div>
+        <span class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-file-earmark-check"></i></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <!-- Comparison Bar Chart -->
+  <div class="col-lg-8">
+    <div class="saas-card p-4 h-100">
+      <h5 class="fw-bold mb-1">ATS Score Comparison Across Job Descriptions</h5>
+      <p class="text-muted small mb-3">Compare how your resume performs across different target roles.</p>
+      {% if analyses %}
+        <div style="height: 290px;">
+          <canvas id="dashboardComparisonChart"></canvas>
+        </div>
+      {% else %}
+        <div class="text-center py-5 text-muted">
+          Run at least one analysis to visualize score comparisons across jobs.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Saved Resumes for Multi-JD Comparison -->
+  <div class="col-lg-4">
+    <div class="saas-card p-4 h-100">
+      <h5 class="fw-bold mb-1">Reusable Resumes</h5>
+      <p class="text-muted small mb-3">Test a saved resume against another job description.</p>
+      {% if saved_resumes %}
+        <div class="list-group list-group-flush">
+          {% for r in saved_resumes %}
+            <div class="list-group-item px-0 d-flex justify-content-between align-items-center">
+              <div class="text-truncate me-2">
+                <div class="fw-medium small text-truncate">{{ r.filename }}</div>
+                <div class="extra-small text-muted">{{ r.char_count }} chars</div>
+              </div>
+              <a href="{{ url_for('main.analyze', resume_id=r.id) }}" class="btn btn-sm btn-outline-primary flex-shrink-0">
+                Test Job
+              </a>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="text-muted small py-4 text-center">No saved resumes yet.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Recent Comparison Table -->
+<div class="saas-card p-4">
+  <h5 class="fw-bold mb-3">Recent Role Comparisons</h5>
+  {% if analyses %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Resume</th>
+            <th>Job Title</th>
+            <th>ATS Score</th>
+            <th>Matched Skills</th>
+            <th>Missing Required</th>
+            <th>Date</th>
+            <th class="text-end">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in analyses %}
+            <tr>
+              <td class="fw-medium">{{ item.resume_filename }}</td>
+              <td>{{ item.job_title }}</td>
+              <td>
+                <span class="fw-bold text-{{ item.score_breakdown.rating_color }}">{{ item.ats_score }}%</span>
+              </td>
+              <td><span class="badge bg-success-subtle text-success">{{ item.matched_skills|length }}</span></td>
+              <td><span class="badge bg-danger-subtle text-danger">{{ item.missing_skills.required|length }}</span></td>
+              <td class="small text-muted">{{ item.created_at|format_datetime }}</td>
+              <td class="text-end">
+                <a href="{{ url_for('main.results', analysis_id=item.id) }}" class="btn btn-sm btn-primary">View Report</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="text-center py-4 text-muted">No analyses recorded yet.</div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if analyses %}
+<script>
+  (function () {
+    const ctx = document.getElementById("dashboardComparisonChart");
+    if (!ctx) return;
+    const rawItems = [
+      {% for item in analyses[:10]|reverse %}
+      {
+        label: {{ (item.job_title[:24] ~ " (" ~ item.resume_filename[:14] ~ ")")|tojson }},
+        score: {{ item.ats_score }},
+        matched: {{ item.matched_skills|length }},
+        missing: {{ item.missing_skills.required|length }}
+      }{% if not loop.last %},{% endif %}
+      {% endfor %}
+    ];
+    new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: rawItems.map(i => i.label),
+        datasets: [{
+          label: "ATS Score (%)",
+          data: rawItems.map(i => i.score),
+          backgroundColor: "rgba(37, 99, 235, 0.85)",
+          borderRadius: 8,
+          maxBarThickness: 44
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: { beginAtZero: true, max: 100, ticks: { callback: v => v + "%" } }
+        },
+        plugins: {
+          legend: { display: false }
+        }
+      }
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}
